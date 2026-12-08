@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>식자재 주문 체크</title>
+<meta name="claude:search" content="모바일에서 한 손으로 쓰는 식자재 주문 체크리스트. 내일 메뉴, 샐러드, 식빵·우유, 라면·김, 조식, 기본 재료로 나눠 각 품목을 '있음' 또는 '주문'으로 표시하고 수량을 정한다. 진행률과 주문 개수가 위에 한눈에 보이고, 주문할 품목만 모아 복사할 수 있다. 발주서, 재고 점검표, 장보기 목록과 비슷하다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+/* VOICE: 주방 아침 점검처럼 빠르고 담백하게
+   IDEA: 거래처 발주 패드 — 카테고리별 칸, 품목마다 '있음/주문' 도장
+   PICTURE: 상단 진행 막대 + 카테고리 칩이 곧 한눈에 보는 현황판
+   COLOUR/TYPE: 흑백만 — 흰 바탕 검은 글자, 있음=회색으로 흐리게, 주문=검정 채움 / Pretendard
+   LAYOUT: 폰 한 열, 고정 헤더와 하단 주문 바, 넓은 화면은 560px 가운데 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--card:light-dark(#fff,#0d0d0d);--ink:light-dark(#111,#f5f5f5);--mute:light-dark(#777,#8c8c8c);--line:light-dark(#e6e6e6,#262626);--ok:light-dark(#9a9a9a,#5c5c5c);--okbg:light-dark(#f4f4f4,#141414);--ord:light-dark(#111,#f5f5f5);--ordbg:light-dark(#fff,#0d0d0d);--chip:light-dark(#f0f0f0,#1c1c1c)}
+.d{background:var(--ink)!important}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;overflow-x:clip;padding-bottom:96px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--ord);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:14px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+.date{color:var(--mute);font-size:13px;margin-top:2px}
+.edit{min-height:40px;padding:0 14px;border-radius:20px;background:var(--chip);font-size:14px;font-weight:600}
+.edit[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--chip);margin:12px 0 8px}
+.bar i{display:block;transition:width .3s}
+.bar .o{background:var(--ok)}.bar .r{background:var(--ink)}
+.stats{display:flex;gap:14px;font-size:14px;color:var(--mute)}
+.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+.stats .sr b{text-decoration:underline;text-underline-offset:3px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:12px 0;scrollbar-width:none;scroll-snap-type:x proximity}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:18px;background:var(--card);border:1px solid var(--line);font-size:14px;white-space:nowrap;scroll-snap-align:start}
+.chip .d{width:8px;height:8px;border-radius:50%}
+.chip small{color:var(--mute);font-variant-numeric:tabular-nums}
+.chip.done{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.done small{color:var(--bg);font-weight:700}
+.chip.done .d{background:var(--bg)!important}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--chip);border-radius:10px;padding:3px;margin-bottom:12px}
+.seg button{min-height:36px;border-radius:8px;font-size:14px;font-weight:600;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0002}
+</style>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div><h1>식자재 주문 체크</h1><div class="date" id="date"></div></div>
+      <button class="edit" id="editBtn" aria-pressed="false">품목 편집</button>
+    </div>
+    <div class="bar" id="bar"><i class="o"></i><i class="r"></i></div>
+    <div class="stats" id="stats"></div>
+    <nav class="chips" id="chips" aria-label="카테고리"></nav>
+    <div class="seg" id="seg" role="group" aria-label="보기">
+      <button data-f="all" aria-pressed="true">전체</button>
+      <button data-f="left" aria-pressed="false">안 본 것</button>
+      <button data-f="ord" aria-pressed="false">주문할 것</button>
+    </div>
+  </div>
+</header>
+
+<style>
+main{padding-top:14px}
+.cat{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:14px;overflow:hidden;scroll-margin-top:220px}
+.ch{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.ch .d{width:10px;height:10px;border-radius:50%;flex:none}
+.ch h2{margin:0;font-size:17px;font-weight:800;flex:1}
+.ch h2 small{font-weight:500;color:var(--mute);font-size:13px;margin-left:6px}
+.ch .n{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.allok{font-size:13px;font-weight:600;color:var(--ink);min-height:32px;padding:0 10px;border-radius:16px;background:var(--chip);white-space:nowrap}
+.menu{margin:0 16px 8px;display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:10px;padding:0 12px}
+.menu label{font-size:13px;color:var(--mute);white-space:nowrap}
+.menu input{flex:1;border:0;background:none;min-height:42px;font-size:16px;font-weight:600;outline:none}
+ul{list-style:none;margin:0;padding:0}
+li.it{display:flex;align-items:center;gap:8px;padding:6px 10px 6px 16px;border-top:1px solid var(--line);min-height:56px;transition:background .15s}
+li.it.s1{background:var(--okbg)}li.it.s2{background:var(--ordbg);box-shadow:inset 4px 0 0 var(--ink)}
+.nm{flex:1;font-size:16px;font-weight:600;line-height:1.25}
+.nm small{display:block;font-size:13px;font-weight:400;color:var(--mute)}
+li.s1 .nm{color:var(--mute);text-decoration:line-through}
+li.s2 .nm{font-weight:800}
+.b{min-width:58px;min-height:44px;border-radius:10px;font-size:14px;font-weight:700;border:1.5px solid var(--line);background:var(--card);color:var(--mute);white-space:nowrap}
+.b.ok[aria-pressed=true]{background:var(--chip);border-color:var(--ok);color:var(--ink)}
+.b.or[aria-pressed=true]{background:var(--ord);border-color:var(--ord);color:var(--bg)}
+.qty{display:flex;align-items:center;background:var(--card);border:1.5px solid var(--ord);border-radius:10px;overflow:hidden}
+.qty button{width:36px;min-height:41px;font-size:20px;font-weight:700;color:var(--ord)}
+.qty span{min-width:46px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+.qty span em{font-style:normal;font-weight:500;font-size:12px;color:var(--mute);margin-left:1px}
+.del{width:44px;min-height:44px;border-radius:10px;color:var(--ord);font-size:22px;font-weight:700}
+.add{display:flex;gap:6px;padding:10px 12px 12px 16px;border-top:1px solid var(--line)}
+.add input{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+.add input.u{flex:0 0 64px}
+.add button{min-width:56px;min-height:44px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px}
+.empty{padding:18px 16px;color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
+.note{color:var(--mute);font-size:13px;text-align:center;margin:6px 0 20px}
+.reset{display:block;margin:0 auto 24px;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);color:var(--mute);font-size:14px;font-weight:600}
+</style>
+<main class="wrap">
+  <div id="list"></div>
+  <p class="note">예시 품목이 들어 있어요. '품목 편집'으로 우리 주방에 맞게 바꾸세요.</p>
+  <button class="reset" id="resetBtn">새로 체크 시작</button>
+</main>
+
+<style>
+.foot{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
+.go{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:532px;margin:0 auto;min-height:56px;border-radius:16px;background:var(--ord);color:var(--bg);font-size:17px;font-weight:800;box-shadow:0 6px 18px #0003}
+.go:disabled{background:var(--chip);color:var(--mute);box-shadow:none}
+.go .c{background:var(--bg);color:var(--ord);border-radius:12px;padding:0 9px;font-size:15px;line-height:24px}
+.go:disabled .c{display:none}
+.ov{position:fixed;inset:0;z-index:9;background:#0007;display:none;align-items:flex-end;justify-content:center}
+.ov.on{display:flex}
+.sheet{background:var(--card);width:100%;max-width:560px;max-height:86vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 4px;font-size:20px;font-weight:800}
+.sheet p{margin:0 0 14px;color:var(--mute);font-size:14px}
+.og{margin-bottom:12px}
+.og h4{margin:0 0 4px;font-size:13px;color:var(--mute);font-weight:700}
+.og div{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--line);font-size:16px}
+.og b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sheet textarea{width:100%;height:120px;font-size:14px;margin-bottom:8px;display:none}
+.row{display:flex;gap:8px}
+.row button{flex:1;min-height:50px;border-radius:12px;font-weight:700;font-size:16px;background:var(--chip)}
+.row .p{background:var(--ord);color:var(--bg)}
+.chk{display:flex;gap:10px;align-items:center;margin:0 0 16px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--ord)}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:14px;z-index:10;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+</style>
+<div class="foot"><button class="go" id="goBtn">주문 목록 보기 <span class="c" id="goN">0</span></button></div>
+
+<div class="ov" id="ordOv" role="dialog" aria-modal="true" aria-labelledby="ordT">
+  <div class="sheet">
+    <h3 id="ordT">주문 목록</h3>
+    <p id="ordSub"></p>
+    <div id="ordList"></div>
+    <textarea id="ordTxt" readonly></textarea>
+    <div class="row"><button data-close>닫기</button><button class="p" id="copyBtn">복사하기</button></div>
+  </div>
+</div>
+<div class="ov" id="rstOv" role="dialog" aria-modal="true" aria-labelledby="rstT">
+  <div class="sheet">
+    <h3 id="rstT">새로 체크할까요?</h3>
+    <p>모든 '있음/주문' 표시와 수량이 지워집니다.</p>
+    <label class="chk"><input type="checkbox" id="clrMenu" checked> 내일 메뉴 재료와 메뉴 이름도 비우기</label>
+    <div class="row"><button data-close>취소</button><button class="p" id="rstGo">새로 시작</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="application/json" id="seed">{"ts":0,"cats":[{"id":"menu","name":"내일 메뉴","sub":"메뉴에 쓰일 재료","color":"#e4572e","items":[{"id":"m1","n":"돼지고기 앞다리","u":"kg"},{"id":"m2","n":"양파","u":"망"},{"id":"m3","n":"대파","u":"단"},{"id":"m4","n":"애호박","u":"개"},{"id":"m5","n":"두부","u":"모"}]},{"id":"salad","name":"샐러드","sub":"","color":"#3fa34d","items":[{"id":"s1","n":"양상추","u":"통"},{"id":"s2","n":"방울토마토","u":"팩"},{"id":"s3","n":"오이","u":"개"},{"id":"s4","n":"파프리카","u":"개"},{"id":"s5","n":"적양배추","u":"통"},{"id":"s6","n":"샐러드 드레싱","u":"병"}]},{"id":"bread","name":"식빵·우유","sub":"","color":"#d9a441","items":[{"id":"b1","n":"식빵","u":"봉"},{"id":"b2","n":"우유","u":"팩"}]},{"id":"ramen","name":"라면·김","sub":"","color":"#c0392b","items":[{"id":"r1","n":"라면","u":"봉"},{"id":"r2","n":"김","u":"봉"}]},{"id":"bf","name":"조식","sub":"","color":"#5b8def","items":[{"id":"y1","n":"요구르트","u":"개"}]},{"id":"base","name":"기본 재료","sub":"양념·건어물","color":"#8a6d4b","items":[{"id":"k1","n":"다시마","u":"봉"},{"id":"k2","n":"참기름","u":"병"},{"id":"k3","n":"들기름","u":"병"},{"id":"k4","n":"간장","u":"통"},{"id":"k5","n":"소금","u":"봉"},{"id":"k6","n":"설탕","u":"봉"},{"id":"k7","n":"식용유","u":"통"},{"id":"k8","n":"고춧가루","u":"봉"},{"id":"k9","n":"다진마늘","u":"통"},{"id":"k10","n":"국물용 멸치","u":"봉"},{"id":"k11","n":"통깨","u":"봉"}]}]}</script>
+
+<script>
+{
+const SRC = '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(/ data-theme="[^"]*"/, '');
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls = {get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let data = JSON.parse($('#seed').textContent);
+const local = ls.get('fc_items');
+if (local && local.ts > data.ts) data = local;
+let st = ls.get('fc_state') || {s:{}, q:{}, menu:''};
+let filter = 'all', editing = false, art = null;
+
+const now = new Date();
+const days = ['일','월','화','수','목','금','토'];
+$('#date').textContent = `${now.getMonth()+1}월 ${now.getDate()}일 (${days[now.getDay()]}) 점검`;
+
+const saveState = () => ls.set('fc_state', st);
+let pubTimer;
+function saveItems(){
+  data.ts = Date.now();
+  ls.set('fc_items', data);
+  if (!art) return;
+  clearTimeout(pubTimer);
+  pubTimer = setTimeout(() => {
+    const json = JSON.stringify(data).replace(/</g, '\\u003c');
+    const html = SRC.replace(/(<script type="application\/json" id="seed">)[\s\S]*?(<\/script>)/, (m,a,b) => a + json + b);
+    art.publish(html).catch(() => {});
+  }, 1200);
+}
+
+const all = () => data.cats.flatMap(c => c.items);
+function counts(items){
+  let o=0,r=0; for (const i of items){ if(st.s[i.id]===1)o++; else if(st.s[i.id]===2)r++; }
+  return {t:items.length,o,r,l:items.length-o-r};
+}
+
+function row(c, i){
+  const s = st.s[i.id] || 0;
+  if (editing) return `<li class="it"><div class="nm">${esc(i.n)}<small>단위: ${esc(i.u)||'-'}</small></div><button class="del" data-del="${esc(i.id)}" data-c="${esc(c.id)}" aria-label="${esc(i.n)} 삭제">×</button></li>`;
+  const q = st.q[i.id] || 1;
+  const right = s===2
+    ? `<div class="qty"><button data-q="-1" data-id="${esc(i.id)}" aria-label="수량 줄이기">−</button><span>${q}<em>${esc(i.u)}</em></span><button data-q="1" data-id="${esc(i.id)}" aria-label="수량 늘리기">+</button></div>`
+    : '';
+  return `<li class="it s${s}"><div class="nm">${esc(i.n)}</div>${right}
+    <button class="b ok" data-s="1" data-id="${esc(i.id)}" aria-pressed="${s===1}">있음</button>
+    <button class="b or" data-s="2" data-id="${esc(i.id)}" aria-pressed="${s===2}">주문</button></li>`;
+}
+
+function render(){
+  const k = counts(all());
+  $('#bar').children[0].style.width = (k.t ? k.o/k.t*100 : 0) + '%';
+  $('#bar').children[1].style.width = (k.t ? k.r/k.t*100 : 0) + '%';
+  $('#stats').innerHTML = `<span>전체 <b>${k.t}</b></span><span class="so">있음 <b>${k.o}</b></span><span class="sr">주문 <b>${k.r}</b></span><span>남음 <b>${k.l}</b></span>`;
+  $('#chips').innerHTML = data.cats.map(c => { const x=counts(c.items); const done = x.t && !x.l;
+    return `<button class="chip${done?' done':''}" data-go="${esc(c.id)}"><span class="d" style="background:${esc(c.color)}"></span>${esc(c.name)} <small>${done?'완료':x.t-x.l+'/'+x.t}</small></button>`; }).join('');
+  $('#list').innerHTML = data.cats.map(c => {
+    const x = counts(c.items);
+    let items = c.items;
+    if (!editing && filter==='left') items = items.filter(i => !st.s[i.id]);
+    if (!editing && filter==='ord') items = items.filter(i => st.s[i.id]===2);
+    if (!editing && filter!=='all' && !items.length && c.id!=='menu') return '';
+    const menuField = c.id==='menu' ? `<div class="menu"><label for="menuIn">메뉴</label><input id="menuIn" placeholder="예: 제육볶음, 된장국" value="${esc(st.menu)}"></div>` : '';
+    const showAdd = editing || c.id==='menu';
+    return `<section class="cat" id="cat-${esc(c.id)}"><div class="ch"><span class="d" style="background:${esc(c.color)}"></span><h2>${esc(c.name)}${c.sub?`<small>${esc(c.sub)}</small>`:''}</h2>
+      ${!editing && x.l ? `<button class="allok" data-all="${esc(c.id)}">남은 것 모두 있음</button>` : `<span class="n">${x.t-x.l}/${x.t}</span>`}</div>
+      ${menuField}
+      <ul>${items.map(i => row(c,i)).join('') || `<li class="empty">${c.items.length?'해당하는 품목이 없어요':'재료를 추가하세요'}</li>`}</ul>
+      ${showAdd ? `<form class="add" data-add="${esc(c.id)}"><input name="n" placeholder="품목 추가" autocomplete="off" aria-label="품목 이름"><input class="u" name="u" placeholder="단위" aria-label="단위"><button>추가</button></form>` : ''}
+    </section>`;
+  }).join('');
+  $('#goN').textContent = k.r;
+  $('#goBtn').disabled = !k.r;
+}
+
+function toast(t){ const e=$('#toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),1600); }
+
+function orderText(){
+  const d = `${now.getMonth()+1}/${now.getDate()}`;
+  let out = `[${d} 식자재 주문]` + (st.menu ? `\n내일 메뉴: ${st.menu}` : '');
+  for (const c of data.cats){
+    const r = c.items.filter(i => st.s[i.id]===2);
+    if (!r.length) continue;
+    out += `\n\n■ ${c.name}\n` + r.map(i => `- ${i.n} ${st.q[i.id]||1}${i.u}`).join('\n');
+  }
+  return out;
+}
+function openOrder(){
+  const groups = data.cats.map(c => ({c, r:c.items.filter(i => st.s[i.id]===2)})).filter(g => g.r.length);
+  const n = groups.reduce((a,g) => a+g.r.length, 0);
+  $('#ordSub').textContent = `${n}개 품목` + (st.menu ? ` · 내일 메뉴: ${st.menu}` : '');
+  $('#ordList').innerHTML = groups.map(g => `<div class="og"><h4>${esc(g.c.name)}</h4>${g.r.map(i => `<div><span>${esc(i.n)}</span><b>${st.q[i.id]||1} ${esc(i.u)}</b></div>`).join('')}</div>`).join('');
+  $('#ordTxt').style.display = 'none';
+  $('#ordOv').classList.add('on');
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) { if (e.target.classList.contains('ov')) e.target.classList.remove('on'); return; }
+  if (t.dataset.s){ const id=t.dataset.id, v=+t.dataset.s; st.s[id] = st.s[id]===v ? 0 : v; if (v===2 && !st.q[id]) st.q[id]=1; saveState(); render(); }
+  else if (t.dataset.q){ const id=t.dataset.id; st.q[id] = Math.max(1, (st.q[id]||1) + +t.dataset.q); saveState(); render(); }
+  else if (t.dataset.all){ const c=data.cats.find(c=>c.id===t.dataset.all); c.items.forEach(i=>{ if(!st.s[i.id]) st.s[i.id]=1; }); saveState(); render(); }
+  else if (t.dataset.go){ $('#cat-'+t.dataset.go)?.scrollIntoView({behavior:'smooth',block:'start'}); }
+  else if (t.dataset.f){ filter=t.dataset.f; document.querySelectorAll('#seg button').forEach(b=>b.setAttribute('aria-pressed', b===t)); render(); }
+  else if (t.dataset.del){ const c=data.cats.find(c=>c.id===t.dataset.c); c.items=c.items.filter(i=>i.id!==t.dataset.del); delete st.s[t.dataset.del]; saveState(); saveItems(); render(); }
+  else if (t.hasAttribute('data-close')) t.closest('.ov').classList.remove('on');
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-add]'); if (!f) return; e.preventDefault();
+  const n = f.n.value.trim(); if (!n) return;
+  const c = data.cats.find(c => c.id===f.dataset.add);
+  c.items.push({id:'u'+Date.now().toString(36), n, u:f.u.value.trim()});
+  saveItems(); render();
+  const nf = document.querySelector(`form[data-add="${c.id}"] input`); nf && nf.focus();
+});
+document.addEventListener('input', e => { if (e.target.id==='menuIn'){ st.menu=e.target.value; saveState(); } });
+
+$('#editBtn').onclick = () => { editing=!editing; $('#editBtn').setAttribute('aria-pressed', editing); $('#editBtn').textContent = editing ? '편집 완료' : '품목 편집'; $('#seg').style.display = editing ? 'none' : ''; render(); };
+$('#goBtn').onclick = openOrder;
+$('#copyBtn').onclick = async () => {
+  const txt = orderText();
+  try { await navigator.clipboard.writeText(txt); toast('주문 목록을 복사했어요'); }
+  catch(err){ const a=$('#ordTxt'); a.value=txt; a.style.display='block'; a.select(); toast('글을 길게 눌러 복사하세요'); }
+};
+$('#resetBtn').onclick = () => $('#rstOv').classList.add('on');
+$('#rstGo').onclick = () => {
+  st = {s:{}, q:{}, menu: $('#clrMenu').checked ? '' : st.menu};
+  if ($('#clrMenu').checked){ data.cats.find(c=>c.id==='menu').items = []; saveItems(); }
+  saveState(); filter='all'; document.querySelectorAll('#seg button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.f==='all'));
+  $('#rstOv').classList.remove('on'); render(); scrollTo({top:0}); toast('새 점검을 시작합니다');
+};
+document.addEventListener('keydown', e => { if (e.key==='Escape') document.querySelectorAll('.ov.on').forEach(o=>o.classList.remove('on')); });
+
+render();
+if (window.claude && claude.use) claude.use('artifact').then(a => { art = a; }).catch(() => {});
+}
+</script>
+</body>
+</html>
